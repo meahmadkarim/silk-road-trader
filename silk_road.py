@@ -1,9 +1,7 @@
-"""Silk Road Trader, a one-window trading game."""
+"""Silk Road Trader, a terminal trading game."""
 
 import random
-import tkinter as tk
 from pathlib import Path
-from tkinter import ttk
 
 
 TOWNS = ["Kashgar", "Tash Rabat", "Naryn", "Osh", "Samarkand"]
@@ -33,7 +31,6 @@ def new_player(name):
     return {
         "name": name, "day": 1, "town": "Naryn", "coins": 500,
         "cargo": dict.fromkeys(GOODS, 0), "prices": make_prices("Naryn"),
-        "finished": False,
     }
 
 
@@ -153,174 +150,103 @@ def show_high_scores():
     return scores[:5]
 
 
-class GameWindow:
-    """Keep the Tk widgets together while the functions above handle the rules."""
+def show_market(player):
+    """Display the local prices beside the quantities on the horse."""
+    print(f"Market in {player['town']}")
+    print(f"{'Good':<10}{'Unit price':>10}{'Owned':>8}")
+    for item in GOODS:
+        print(f"{item:<10}{player['prices'][item]:>10}{player['cargo'][item]:>8}")
 
-    def __init__(self, root):
-        """Invite a merchant to start a journey."""
-        self.root = root
-        root.title("Silk Road Trader")
-        self.page = ttk.Frame(root, padding=20)
-        self.page.pack(fill="both", expand=True)
-        self.player = None
-        self.heading("Silk Road Trader")
-        ttk.Label(self.page, text="Trade along the Silk Road. Grow your fortune in 30 days.").pack()
-        ttk.Label(self.page, text="Merchant's name").pack(pady=(16, 2))
-        self.name = ttk.Entry(self.page, width=32)
-        self.name.pack()
-        self.name.focus_set()
-        self.name.bind("<Return>", self.start)
-        ttk.Button(self.page, text="Begin journey", command=self.start).pack(pady=8)
-        self.notice = tk.StringVar()
-        ttk.Label(self.page, textvariable=self.notice, wraplength=490).pack()
 
-    def heading(self, title):
-        """Give each screen a visible title."""
-        ttk.Label(self.page, text=title, font=("TkDefaultFont", 18, "bold")).pack(anchor="w")
+def trade(player, action):
+    """Show prices before asking for the good and quantity."""
+    show_market(player)
+    item = input(f"Which good would you like to {action}? ").strip().lower()
+    if item not in GOODS:
+        print("Choose silk, tea, spices, or felt.")
+        return
+    try:
+        amount = ask_number(input("How many? (0 cancels) "))
+    except ValueError as error:
+        print(error)
+        return
+    if amount == 0:
+        print("Trade cancelled.")
+    elif action == "buy":
+        print(buy(player, item, amount))
+    else:
+        print(sell(player, item, amount))
 
-    def clear_page(self):
-        """Replace the contents while keeping the same window."""
-        for widget in self.page.winfo_children():
-            widget.destroy()
 
-    def start(self, event=None):
-        """Open the market, status panel and travel controls."""
-        name = " ".join(self.name.get().split())
-        if not name:
-            self.notice.set("Enter your merchant's name to begin.")
+def choose_destination(player):
+    """List the time to each town before the player sets out."""
+    print("Destinations and travel times before road events")
+    for number, town in enumerate(TOWNS, start=1):
+        days = travel_days(player["town"], town)
+        print(f"{number}. {town} ({days} days)")
+    choice = input("Destination number or name: ").strip().title()
+    for number, town in enumerate(TOWNS, start=1):
+        if choice in (str(number), town):
+            print(travel(player, town))
             return
-        self.player = new_player(name)
-        self.clear_page()
-        self.heading("Silk Road Trader")
-        self.status = ttk.Label(self.page)
-        self.status.pack(anchor="w", pady=6)
-        self.market = ttk.LabelFrame(self.page, text="Local market", padding=8)
-        self.market.pack(fill="x")
-        self.rows = {}
-        for column, title in enumerate(["Good", "Coins per item", "Owned"]):
-            self.market.columnconfigure(column, weight=1)
-            ttk.Label(self.market, text=title).grid(row=0, column=column, sticky="w")
-        for row, item in enumerate(GOODS, start=1):
-            ttk.Label(self.market, text=item.title()).grid(row=row, column=0, sticky="w")
-            price = ttk.Label(self.market)
-            owned = ttk.Label(self.market)
-            price.grid(row=row, column=1, sticky="w")
-            owned.grid(row=row, column=2, sticky="w")
-            self.rows[item] = (price, owned)
-        self.trade_controls()
-        self.travel_controls()
-        ttk.Label(self.page, textvariable=self.notice, wraplength=490).pack(anchor="w", pady=8)
-        ttk.Button(self.page, text="Quit", command=self.finish).pack(anchor="e")
-        self.root.protocol("WM_DELETE_WINDOW", self.finish)
-        self.notice.set(f"Welcome, {name}! Your journey starts in Naryn with 500 coins.")
-        self.refresh()
+    print("Choose a town on the route.")
 
-    def trade_controls(self):
-        """Let the merchant choose goods and quantities."""
-        panel = ttk.Frame(self.page, padding=(0, 8))
-        panel.pack(fill="x")
-        ttk.Label(panel, text="Good").grid(row=0, column=0, sticky="w")
-        ttk.Label(panel, text="Quantity").grid(row=0, column=1, sticky="w")
-        self.good = ttk.Combobox(panel, values=GOODS, state="readonly", width=10)
-        self.good.current(0)
-        self.good.grid(row=1, column=0)
-        self.quantity = ttk.Entry(panel, width=8)
-        self.quantity.insert(0, "1")
-        self.quantity.grid(row=1, column=1, padx=4)
-        ttk.Button(panel, text="Market", command=self.show_market).grid(row=1, column=2)
-        ttk.Button(panel, text="Buy", command=lambda: self.trade(buy)).grid(row=1, column=3)
-        ttk.Button(panel, text="Sell", command=lambda: self.trade(sell)).grid(row=1, column=4)
 
-    def travel_controls(self):
-        """Show the destination and its base travel time together."""
-        panel = ttk.LabelFrame(self.page, text="Destination", padding=8)
-        panel.pack(fill="x")
-        self.destination = ttk.Combobox(panel, values=TOWNS, state="readonly", width=14)
-        self.destination.set("Samarkand")
-        self.destination.pack(side="left")
-        self.destination.bind("<<ComboboxSelected>>", self.preview)
-        self.duration = ttk.Label(panel)
-        self.duration.pack(side="left", padx=8)
-        ttk.Button(panel, text="Travel", command=self.depart).pack(side="right")
-
-    def preview(self, event=None):
-        """Count the selected route before a road event can change its length."""
-        days = travel_days(self.player["town"], self.destination.get())
-        self.duration.config(text=f"{days} day(s) before events")
-
-    def refresh(self):
-        """Display the stored prices and updated inventory."""
-        self.status.config(text=show_status(self.player))
-        for item, (price, owned) in self.rows.items():
-            price.config(text=self.player["prices"][item])
-            owned.config(text=self.player["cargo"][item])
-        self.preview()
-
-    def show_market(self):
-        """Look up the selected good in the displayed market."""
-        item = self.good.get()
-        self.notice.set(f"{item.title()} costs {self.player['prices'][item]} coins per item in {self.player['town']}.")
-
-    def trade(self, action):
-        """Validate the quantity before calling buy or sell."""
-        try:
-            amount = ask_number(self.quantity.get())
-        except ValueError as error:
-            self.notice.set(str(error))
-            return
-        if amount == 0:
-            self.notice.set("Quantity is zero. Your cargo and coins stay the same.")
-            return
-        self.notice.set(action(self.player, self.good.get(), amount))
-        self.refresh()
-
-    def depart(self):
-        """Show the arrival or score the game after day thirty."""
-        message = travel(self.player, self.destination.get())
-        if self.player["day"] > MAX_DAYS:
-            self.finish(message)
-        else:
-            self.notice.set(message)
-            self.refresh()
-
-    def finish(self, message="You ended your journey."):
-        """Show the final calculation and record this game only once."""
-        player = self.player
-        if player["finished"]:
-            return
-        player["finished"] = True
-        self.clear_page()
-        self.root.protocol("WM_DELETE_WINDOW", self.root.destroy)
-        self.heading("Journey's end")
-        fortune = final_score(player)
-        lines = [message, f"Day {player['day']} in {player['town']}", ""]
-        for item, amount in player["cargo"].items():
-            price = player["prices"][item]
-            lines.append(f"{item.title()}: {amount} × {price} = {amount * price} coins")
-        cargo_value = fortune - player["coins"]
-        lines.append(f"Cash {player['coins']} + cargo {cargo_value} = final fortune {fortune} coins")
-        try:
-            save_score(player["name"], fortune)
-        except OSError:
-            lines.append("Could not save the score. Check folder permissions.")
-        lines.extend(["", "Top five merchants"])
-        try:
-            scores = show_high_scores()
-            for rank, (score, name) in enumerate(scores, start=1):
-                lines.append(f"{rank}. {name} — {score} coins")
-            if not scores:
-                lines.append("No scores yet.")
-        except OSError:
-            lines.append("Could not read the leaderboard.")
-        ttk.Label(self.page, text="\n".join(lines), wraplength=490).pack(anchor="w", pady=8)
-        ttk.Button(self.page, text="Close", command=self.root.destroy).pack(anchor="e")
+def finish(player):
+    """Value the remaining cargo, save the result and print the leaderboard."""
+    fortune = final_score(player)
+    print(f"\nJourney's end on day {player['day']} in {player['town']}")
+    for item, amount in player["cargo"].items():
+        price = player["prices"][item]
+        print(f"{item}: {amount} x {price} = {amount * price} coins")
+    cargo_value = fortune - player["coins"]
+    print(f"Cash {player['coins']} + cargo {cargo_value} = final fortune {fortune} coins")
+    try:
+        save_score(player["name"], fortune)
+    except OSError:
+        print("Could not save the score. Check folder permissions.")
+    print("\nTop five merchants")
+    try:
+        scores = show_high_scores()
+        for rank, (score, name) in enumerate(scores, start=1):
+            print(f"{rank}. {name} - {score} coins")
+        if not scores:
+            print("No scores yet.")
+    except OSError:
+        print("Could not read the leaderboard.")
 
 
 def main():
-    """Hand control to the window until the merchant closes it."""
-    root = tk.Tk()
-    GameWindow(root)
-    root.mainloop()
+    """Run the terminal menu until the player quits or travels past day 30."""
+    print("=== Silk Road Trader ===")
+    player = None
+    try:
+        name = input("What is your name, merchant? ").strip()
+        while not name:
+            name = input("Enter your merchant's name to begin: ").strip()
+        player = new_player(name)
+        print(f"Welcome, {name}! You have 30 days to grow your fortune.")
+        while player["day"] <= MAX_DAYS:
+            print("\n" + show_status(player))
+            print("  ".join(f"{item}={amount}" for item, amount in player["cargo"].items()))
+            print("1. Market   2. Buy   3. Sell   4. Travel   5. Quit")
+            choice = input("Action: ").strip().lower()
+            if choice in ("1", "market"):
+                show_market(player)
+            elif choice in ("2", "buy"):
+                trade(player, "buy")
+            elif choice in ("3", "sell"):
+                trade(player, "sell")
+            elif choice in ("4", "travel"):
+                choose_destination(player)
+            elif choice in ("5", "quit"):
+                break
+            else:
+                print("Enter an action name or a number from 1 to 5.")
+    except (EOFError, KeyboardInterrupt):
+        print()
+    if player is not None:
+        finish(player)
 
 
 if __name__ == "__main__":
