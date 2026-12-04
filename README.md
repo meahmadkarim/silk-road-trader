@@ -129,4 +129,6 @@ For the data structures, execution flow, and rendering details, see the [archite
 
 ## Credits
 
+Game artwork by Ahmad Karim. The gameplay screenshots were captured in the Pixel Edition.
+
 The Pixel Edition uses pygame-ce (LGPL v2.1) and optionally Pillow (MIT-CMU). On Windows it looks for the installed Segoe UI and Franklin Gothic Demi Condensed fonts. [pygame-ce](https://pyga.me/docs/) · [Pillow](https://pillow.readthedocs.io/en/stable/about.html)
